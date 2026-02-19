@@ -1,0 +1,6 @@
+{
+	"thresholds": {
+		"warning": 65,
+		"failure": 50
+	}
+}
