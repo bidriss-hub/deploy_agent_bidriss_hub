@@ -1,99 +1,108 @@
 #!/usr/bin/bash
 
-on_interrupt() {
-	echo
-	echo "Interrupted. Archiving and cleaning up..."
-	if [ -n "${PROJECT_DIR:-}" ] && [ -d "$PROJECT_DIR" ]; then
-		tar -czf "${PROJECT_DIR}_archive.tar.gz" "$PROJECT_DIR" || echo "Archive failed"
-		rm -rf "$PROJECT_DIR"
-		echo "Archived ${PROJECT_DIR}_archive.tar.gz and removed $PROJECT_DIR"
-	else
-		echo "Nothing to archive."
-	fi
-	exit 1
-}
+# ===== INPUT =====
+echo "Enter project name suffix:"
+read input
 
+PROJECT="attendance_tracker_${input}"
+ARCHIVE="${PROJECT}_archive.tar.gz"
 
-trap on_interrupt SIGINT
+# ===== TRAP FUNCTION =====
+cleanup() {
+    echo ""
+    echo "⚠️  Script interrupted. Archiving current project..."
 
-echo "Attendance Tracker Project Factory"
+    if [ -d "$PROJECT" ]; then
+        tar -czf "$ARCHIVE" "$PROJECT"
+        rm -rf "$PROJECT"
+        echo "📦 Archived as $ARCHIVE and removed incomplete directory."
+    fi
 
-read -p "Enter project identifier (no spaces): " INPUT
-if [ -z "$INPUT" ]; then
-	echo "Identifier is required. Exiting."
-	exit 1
-fi
-
-PROJECT_DIR="attendance_tracker_${INPUT}"
-
-if [ -e "$PROJECT_DIR" ]; then
-	read -p "$PROJECT_DIR exists. Overwrite? (y/N): " OVER
-	case "$OVER" in
-		[yY]*) rm -rf "$PROJECT_DIR" ;;
-		*) echo "Aborting."; exit 1 ;;
-	esac
-fi
-
-echo "Creating $PROJECT_DIR ..."
-mkdir -p "$PROJECT_DIR/Helpers" "$PROJECT_DIR/reports"
-if [ $? -ne 0 ]; then
-    echo "Directory creation failed."
     exit 1
-fi
-
-# Create simple files
-cat > "$PROJECT_DIR/attendance_checker.py" <<'PY'
-#!/usr/bin/env python3
-print('Attendance checker placeholder')
-PY
-
-cat > "$PROJECT_DIR/Helpers/assets.csv" <<'CSV'
-student_id,name,attendance_percent
-1,Alice,88
-2,Bob,67
-3,Charlie,45
-CSV
-
-cat > "$PROJECT_DIR/Helpers/config.json" <<'JSON'
-{
-	"thresholds": {
-		"warning": 75,
-		"failure": 50
-	}
 }
-JSON
 
-touch "$PROJECT_DIR/reports/reports.log"
-printf "PNG_PLACEHOLDER" > "$PROJECT_DIR/image.png"
+trap cleanup SIGINT
 
-echo "Base project created."
 
-read -p "Update thresholds? (y/N): " UPDATE
-if [[ "$UPDATE" =~ ^[Yy] ]]; then
-	read -p "Warning threshold (default 75): " WARN
-	read -p "Failure threshold (default 50): " FAIL
-	WARN=${WARN:-75}
-	FAIL=${FAIL:-50}
+# ===== CREATE STRUCTURE =====
+echo "Creating project structure..."
 
-	# Use Bash regex for numeric validation
-	if [[ "$WARN" =~ ^[0-9]+$ && "$FAIL" =~ ^[0-9]+$ ]]; then
-		sed -i "s/\"warning\": [0-9]\+/\"warning\": $WARN/" "$PROJECT_DIR/Helpers/config.json"
-		sed -i "s/\"failure\": [0-9]\+/\"failure\": $FAIL/" "$PROJECT_DIR/Helpers/config.json"
-		echo "Updated config: warning=$WARN, failure=$FAIL"
-	else
-		echo "Invalid input; thresholds not updated."
-	fi
-fi
+mkdir -p "$PROJECT/Helpers"
+mkdir -p "$PROJECT/reports"
 
-echo "Checking for python3..."
-if command -v python3 >/dev/null 2>&1; then
-	echo "python3 detected: $(python3 --version)"
+touch "$PROJECT/attendance_checker.py"
+touch "$PROJECT/Helpers/assets.csv"
+touch "$PROJECT/Helpers/config.json"
+touch "$PROJECT/reports/reports.log"
+
+
+# ===== DEFAULT FILE CONTENT =====
+
+cat > "$PROJECT/Helpers/config.json" <<EOF
+{
+    "warning": 75,
+    "failure": 50
+}
+EOF
+
+echo "id,name" > "$PROJECT/Helpers/assets.csv"
+echo "Log initialized" > "$PROJECT/reports/reports.log"
+
+cat > "$PROJECT/attendance_checker.py" <<EOF
+import json
+
+with open("Helpers/config.json") as f:
+    config = json.load(f)
+
+print("Warning threshold:", config["warning"])
+print("Failure threshold:", config["failure"])
+EOF
+
+
+# ===== CONFIGURATION PROMPT =====
+echo ""
+read -p "Do you want to update attendance thresholds? (y/n): " choice
+
+if [[ "$choice" == "y" || "$choice" == "Y" ]]; then
+    read -p "Enter Warning threshold (default 75): " warn
+    read -p "Enter Failure threshold (default 50): " fail
+
+    warn=${warn:-75}
+    fail=${fail:-50}
+
+    sed -i "s/\"warning\": [0-9]*/\"warning\": $warn/" "$PROJECT/Helpers/config.json"
+    sed -i "s/\"failure\": [0-9]*/\"failure\": $fail/" "$PROJECT/Helpers/config.json"
+
+    echo "✔ Thresholds updated."
 else
-	echo "Warning: python3 not found"
+    echo "Using default thresholds."
 fi
 
-echo "Setup complete. Project folder: $PROJECT_DIR"
-echo "To test the trap: run the script and press Ctrl+C after the project directory is created."
 
-exit 0
+# ===== HEALTH CHECK =====
+echo ""
+echo "Running system health check..."
+
+if python3 --version >/dev/null 2>&1; then
+    echo "✔ Python3 detected."
+else
+    echo "⚠️ Python3 is NOT installed."
+fi
+
+
+# ===== STRUCTURE CHECK =====
+echo ""
+echo "Validating directory structure..."
+
+if [[ -f "$PROJECT/attendance_checker.py" &&
+      -f "$PROJECT/Helpers/assets.csv" &&
+      -f "$PROJECT/Helpers/config.json" &&
+      -f "$PROJECT/reports/reports.log" ]]; then
+    echo "✔ Structure verified."
+else
+    echo "❌ Structure invalid."
+fi
+
+echo ""
+echo "✅ Project setup complete: $PROJECT"
 
